@@ -1,0 +1,60 @@
+#!/bin/bash
+
+if ! command -v python3.11; then
+    echo "missing python3.11!!!"
+    if ! command -v paru; then
+        pacman -Q base-devel || sudo pacman -Sy base-devel || echo "pacman err"; exit 1
+        cd "$(mktemp -d)"
+        git clone https://aur.archlinux.org/paru.git
+        cd paru
+        makepkg -si
+    fi
+    paru -S python311 --noconfirm
+fi
+
+CONFIG_PATH="$HOME/.local/bin/.comfy"
+[[ -f "$CONFIG_PATH" ]] || touch "$CONFIG_PATH"
+source "$CONFIG_PATH"
+
+if ! cd "$COMFY_DIR"; then
+    cd "$HOME/.local/share"
+    git clone https://github.com/Comfy-Org/ComfyUI.git
+    cd "$COMFY_DIR"
+fi
+[ -f comfyui.log ] && touch comfyui.log
+
+if [ ! -d venv ]; then
+    python3.11 -m venv venv
+    source venv/bin/activate
+    pip install --pre torch torchvision torchaudio --index-url https://rocm.nightlies.amd.com/v2/gfx110X-dgpu/
+    pip install -r requirements.txt
+else
+    source venv/bin/activate
+fi
+
+if [ ! -d "$COMFY_DIR/custom_nodes/ComfyUI-Manager" ]; then
+    git clone https://github.com/ltdrdata/ComfyUI-Manager custom_nodes/ComfyUI-Manager
+    pip install -r custom_nodes/ComfyUI-Manager/requirements.txt
+fi
+if [ ! -d "$COMFY_DIR/custom_nodes/ComfyUI-Custom-Scripts" ]; then
+    git clone https://github.com/pythongosssss/ComfyUI-Custom-Scripts.git custom_nodes/ComfyUI-Custom-Scripts
+fi
+
+# Interactive shell with venv
+if [[ "$1" == "-shell" ]]; then
+    deactivate
+    source venv/bin/activate
+    echo "ComfyUI shell with venv"
+    echo "Type [exit] to close"
+    PS1="(comfy-venv) \u@\h:\w\$ " /bin/bash --norc
+    echo "Exiting ComfyUI shell"
+    exit 0
+fi
+
+export PYTORCH_ALLOC_CONF="garbage_collection_threshold:0.8,max_split_size_mb:512"
+export LD_PRELOAD=/usr/lib/libtcmalloc_minimal.so.4
+export HSA_OVERRIDE_GFX_VERSION=11.0.0
+
+
+python main.py --use-pytorch-cross-attention "$@" || /bin/bash
+deactivate
